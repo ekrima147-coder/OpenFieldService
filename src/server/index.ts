@@ -2,8 +2,12 @@ import { createApp, createRoute, z } from "@clawnify/app";
 import type { DBEnv } from "@clawnify/db";
 import { query, get, run } from "./db.js";
 import { equipmentApp } from "./equipment.js";
+import { providerApp } from "./providers.js";
+import { orderApp } from "./orders.js";
+import { authenticateAccessRequest, createLocalAuthSession, isLocalDevelopmentRequest, localAuthCookie, type AccessBindings, type AhliRole } from "./auth.js";
+import { financeApp } from "./finance.js";
 
-type Env = { Bindings: DBEnv };
+type Env = { Bindings: DBEnv & AccessBindings };
 
 const app = createApp<Env>({
   title: "OpenFieldService",
@@ -34,6 +38,32 @@ app.use("*", async (c, next) => {
 });
 
 app.route("/", equipmentApp);
+app.route("/", providerApp);
+app.route("/", orderApp);
+app.route("/", financeApp);
+
+app.get("/api/auth/me", async (c) => {
+  const result = await authenticateAccessRequest(c.req.raw, c.env);
+  if (!result.ok) return c.json({ error: result.error }, result.status);
+  return c.json({ email: result.identity.email, role: result.identity.role }, 200);
+});
+
+app.post("/api/auth/local", async (c) => {
+  if (!isLocalDevelopmentRequest(c.req.raw, c.env)) return c.json({ error: "Local development authentication is available only through local Wrangler dev" }, 404);
+  const body = await c.req.json().catch(() => null) as { role?: unknown } | null;
+  if (!body || (body.role !== "Admin" && body.role !== "Operations")) return c.json({ error: "Choose Admin or Operations" }, 400);
+  const role = body.role as AhliRole;
+  const token = await createLocalAuthSession(c.req.raw, c.env, role);
+  if (!token) return c.json({ error: "Local development authentication is unavailable" }, 404);
+  c.header("Set-Cookie", localAuthCookie(token));
+  return c.json({ email: role === "Admin" ? "admin@local.ahli" : "operations@local.ahli", role }, 200);
+});
+
+app.delete("/api/auth/local", async (c) => {
+  if (!isLocalDevelopmentRequest(c.req.raw, c.env)) return c.json({ error: "Local development authentication is available only through local Wrangler dev" }, 404);
+  c.header("Set-Cookie", localAuthCookie("", 0));
+  return c.json({ ok: true }, 200);
+});
 
 // ── First-run data ─────────────────────────────────────────────────
 // A deploy applies `schema.sql` as DDL only — a seed INSERT there fails the
@@ -159,6 +189,7 @@ const JobSchema = z.object({
   customer_id: z.string().uuid(),
   asset_id: z.string().uuid().nullable(),
   technician_id: z.string().uuid().nullable(),
+  provider_id: z.string().uuid().nullable(),
   service_type_id: z.string().uuid().nullable(),
   status: z.string(),
   priority: z.string(),
@@ -171,6 +202,12 @@ const JobSchema = z.object({
   completion_notes: z.string(),
   is_recurring: z.number().int(),
   recurrence_interval: z.string(),
+  service_area_id: z.string().uuid().nullable().optional(),
+  order_status: z.enum(["new", "in_review", "awaiting_provider", "confirmed", "in_progress", "completed", "cancelled"]).nullable().optional(),
+  request_description: z.string().optional(),
+  contact_phone: z.string().optional(),
+  preferred_date: z.string().optional(),
+  internal_notes: z.string().optional(),
   next_recurrence_date: z.string(),
   customer_name: z.string().optional(),
   customer_phone: z.string().optional(),
@@ -390,6 +427,7 @@ const createJob = createRoute({
         customer_id: z.string().uuid(),
         asset_id: z.string().uuid().nullable().optional(),
         technician_id: z.string().uuid().nullable().optional(),
+        provider_id: z.string().uuid().nullable().optional(),
         service_type_id: z.string().uuid().nullable().optional(),
         status: z.string().optional(),
         priority: z.string().optional(),
@@ -414,6 +452,9 @@ app.openapi(createJob, async (c) => {
   const data = c.req.valid("json");
   if (data.asset_id != null && !await get("SELECT id FROM assets WHERE id = ? AND customer_id = ?", [data.asset_id, data.customer_id])) {
     return c.json({ error: "Equipment must belong to the job customer" }, 400);
+  }
+  if (data.provider_id != null && !await get("SELECT id FROM providers WHERE id = ?", [data.provider_id])) {
+    return c.json({ error: "Provider not found" }, 400);
   }
   const identifier = await nextIdentifier();
 
@@ -446,14 +487,15 @@ app.openapi(createJob, async (c) => {
   }
 
   await run(
-    `INSERT INTO jobs (identifier, customer_id, asset_id, technician_id, service_type_id, status, priority,
+    `INSERT INTO jobs (identifier, customer_id, asset_id, technician_id, provider_id, service_type_id, status, priority,
        scheduled_date, scheduled_time, duration, price, address, notes, is_recurring, recurrence_interval)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       identifier,
       data.customer_id,
       data.asset_id ?? null,
       data.technician_id ?? null,
+      data.provider_id ?? null,
       data.service_type_id ?? null,
       data.status || "scheduled",
       data.priority || "normal",
@@ -492,6 +534,7 @@ const updateJob = createRoute({
         customer_id: z.string().uuid().optional(),
         asset_id: z.string().uuid().nullable().optional(),
         technician_id: z.string().uuid().nullable().optional(),
+        provider_id: z.string().uuid().nullable().optional(),
         service_type_id: z.string().uuid().nullable().optional(),
         status: z.string().optional(),
         priority: z.string().optional(),
@@ -509,6 +552,7 @@ const updateJob = createRoute({
   },
   responses: {
     400: { description: "Invalid equipment relationship", content: { "application/json": { schema: ErrorSchema } } },
+    409: { description: "AHLI order status is managed through the order lifecycle", content: { "application/json": { schema: ErrorSchema } } },
     200: { description: "Updated", content: { "application/json": { schema: OkSchema } } },
     404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
   },
@@ -519,10 +563,16 @@ app.openapi(updateJob, async (c) => {
   const data = c.req.valid("json");
   const existing = await get<Record<string, unknown>>("SELECT * FROM jobs WHERE id = ?", [id]);
   if (!existing) return c.json({ error: "Job not found" }, 404);
+  if (existing.order_status != null && data.status !== undefined && data.status !== existing.status) {
+    return c.json({ error: "Change AHLI order status through the order lifecycle so status history is retained" }, 409);
+  }
   const assetId = data.asset_id === undefined ? existing.asset_id : data.asset_id;
   const customerId = data.customer_id ?? existing.customer_id;
   if (assetId != null && !await get("SELECT id FROM assets WHERE id = ? AND customer_id = ?", [assetId, customerId])) {
     return c.json({ error: "Equipment must belong to the job customer" }, 400);
+  }
+  if (data.provider_id != null && !await get("SELECT id FROM providers WHERE id = ?", [data.provider_id])) {
+    return c.json({ error: "Provider not found" }, 400);
   }
 
   const fields: string[] = [];
@@ -546,11 +596,15 @@ const deleteJob = createRoute({
   request: { params: IdParam },
   responses: {
     200: { description: "Deleted", content: { "application/json": { schema: OkSchema } } },
+    409: { description: "AHLI orders must be retained", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
 app.openapi(deleteJob, async (c) => {
   const { id } = c.req.valid("param");
+  if (await get("SELECT id FROM jobs WHERE id = ? AND order_status IS NOT NULL", [id])) {
+    return c.json({ error: "AHLI orders cannot be deleted from the legacy Jobs endpoint" }, 409);
+  }
   await run("DELETE FROM jobs WHERE id = ?", [id]);
   return c.json({ ok: true }, 200);
 });
@@ -767,6 +821,9 @@ const deleteCustomer = createRoute({
 
 app.openapi(deleteCustomer, async (c) => {
   const { id } = c.req.valid("param");
+  if (await get("SELECT id FROM jobs WHERE customer_id = ? AND order_status IS NOT NULL LIMIT 1", [id])) {
+    return c.json({ error: "This customer has AHLI orders. Keep the customer to preserve order and status history." }, 409);
+  }
   if (await get("SELECT id FROM sites WHERE customer_id = ? LIMIT 1", [id])) {
     return c.json({ error: "This customer has sites or equipment. Keep the customer to preserve equipment history." }, 409);
   }
@@ -982,12 +1039,16 @@ const deleteServiceType = createRoute({
   path: "/api/service-types/{id}",
   request: { params: IdParam },
   responses: {
+    409: { description: "Service type is used by an AHLI order", content: { "application/json": { schema: ErrorSchema } } },
     200: { description: "Deleted", content: { "application/json": { schema: OkSchema } } },
   },
 });
 
 app.openapi(deleteServiceType, async (c) => {
   const { id } = c.req.valid("param");
+  if (await get("SELECT id FROM jobs WHERE service_type_id = ? AND order_status IS NOT NULL LIMIT 1", [id])) {
+    return c.json({ error: "This service type is used by an AHLI order and cannot be deleted" }, 409);
+  }
   await run("DELETE FROM service_types WHERE id = ?", [id]);
   return c.json({ ok: true }, 200);
 });
@@ -1445,6 +1506,7 @@ const invoiceFromJob = createRoute({
   responses: {
     201: { description: "Invoice created from job", content: { "application/json": { schema: z.any() } } },
     404: { description: "Not found", content: { "application/json": { schema: ErrorSchema } } },
+    409: { description: "Financial operations are not enabled for AHLI orders in this phase", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
@@ -1455,6 +1517,7 @@ app.openapi(invoiceFromJob, async (c) => {
      LEFT JOIN service_types st ON j.service_type_id = st.id WHERE j.id = ?`, [id]
   );
   if (!job) return c.json({ error: "Job not found" }, 404);
+  if (job.order_status != null) return c.json({ error: "Financial operations are not enabled for AHLI orders in this phase" }, 409);
 
   const identifier = await nextInvoiceIdentifier();
   const price = job.price as number;
