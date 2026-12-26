@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, existsSync, rmSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, existsSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -21,16 +21,29 @@ const env = {
 let server;
 let base;
 let logs = "";
+const roleCookies = new Map();
 const customerId = "2e1ad632-67a2-4a45-bf90-8eb3c2446da1";
 const jobId = "48ac118b-c4d5-4787-9db5-c5ac83b8dc26";
 function cli(args) { return execFileSync(process.execPath, [wrangler, ...args], { env, encoding: "utf8" }); }
 function sql(command) {
   return JSON.parse(cli(["d1", "execute", "open-fieldservice-db", "--local", "--persist-to", directory, "--command", command, "--json"]))[0].results;
 }
-async function api(method, path, body, status = 200) {
+async function selectLocalRole(role) {
+  if (roleCookies.has(role)) return roleCookies.get(role);
+  const response = await fetch(base + "/api/auth/local", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }),
+  });
+  const text = await response.text();
+  assert.equal(response.status, 200, `select ${role}: ${text}`);
+  assert.match(response.headers.get("set-cookie") ?? "", /^ahli_local_session=.+HttpOnly/);
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  roleCookies.set(role, cookie);
+  return cookie;
+}
+async function api(method, path, body, status = 200, role = "Operations", extraHeaders = {}) {
   const response = await fetch(base + path, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Cookie: await selectLocalRole(role), ...extraHeaders },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -100,16 +113,6 @@ test("Cloudflare Access identity endpoint fails closed when server bindings are 
 });
 
 test("Wrangler API rejects Operations commission changes and preserves the 15 percent setting", async () => {
-  async function selectLocalRole(role) {
-    const response = await fetch(base + "/api/auth/local", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }),
-    });
-    const text = await response.text();
-    assert.equal(response.status, 200, `select ${role}: ${text}`);
-    assert.match(response.headers.get("set-cookie") ?? "", /^ahli_local_session=.+HttpOnly/);
-    return response.headers.get("set-cookie").split(";")[0];
-  }
-
   const operationsCookie = await selectLocalRole("Operations");
   const operations = await fetch(base + "/api/auth/me", { headers: { Cookie: operationsCookie } });
   assert.deepEqual(await operations.json(), { email: "operations@local.ahli", role: "Operations" });
@@ -126,6 +129,47 @@ test("Wrangler API rejects Operations commission changes and preserves the 15 pe
   const adminCookie = await selectLocalRole("Admin");
   const admin = await fetch(base + "/api/auth/me", { headers: { Cookie: adminCookie } });
   assert.deepEqual(await admin.json(), { email: "admin@local.ahli", role: "Admin" });
+});
+
+test("provider and order APIs require verified Admin or Operations sessions", async () => {
+  const unknownId = "00000000-0000-4000-8000-000000000000";
+  const anonymousPaths = [
+    "/api/providers", "/api/service-areas",
+    `/api/providers/${unknownId}/service-areas`,
+    `/api/providers/${unknownId}/service-types`,
+    "/api/orders", `/api/orders/${unknownId}`,
+    `/api/order-provider-options?service_area_id=${unknownId}&service_type_id=${unknownId}`,
+  ];
+  for (const path of anonymousPaths) {
+    const anonymous = await fetch(base + path);
+    assert.equal(anonymous.status, 401, `anonymous GET ${path}`);
+  }
+  for (const role of ["Admin", "Operations"]) {
+    const cookie = await selectLocalRole(role);
+    for (const path of ["/api/providers", "/api/orders"]) {
+      const response = await fetch(base + path, { headers: { Cookie: cookie } });
+      assert.equal(response.status, 200, `${role} GET ${path}`);
+    }
+  }
+});
+
+test("remote AHLI migration fails closed without an explicit environment DB binding", () => {
+  const result = spawnSync(process.execPath, ["scripts/migrate-ahli-remote.mjs"], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Remote migrations require --database-id, --env, and --confirm-remote/);
+  assert.doesNotMatch(result.stderr, /wrangler\.js/);
+
+  const wrongEnvironment = spawnSync(process.execPath, [
+    "scripts/migrate-ahli-remote.mjs", "--database-id", "00000000-0000-4000-8000-000000000000",
+    "--env", "ahli-validation-missing-env", "--confirm-remote",
+  ], { cwd: process.cwd(), encoding: "utf8" });
+  assert.equal(wrongEnvironment.status, 1);
+  assert.match(wrongEnvironment.stderr, /environment 'ahli-validation-missing-env' must define exactly one.*binding.*DB/i);
+  assert.doesNotMatch(wrongEnvironment.stderr, /wrangler\.js/);
+
+  const runner = readFileSync("scripts/migrate-ahli-remote.mjs", "utf8");
+  assert.match(runner, /--yes", "--json/);
+  assert.match(runner, /--yes", "--file"/);
 });
 
 after(async () => {
@@ -196,6 +240,14 @@ test("providers and service areas can be managed without deleting records", asyn
     await api("PUT", `/api/jobs/${jobId}`, { provider_id: "00000000-0000-4000-8000-000000000000" }, 400);
     await api("PUT", `/api/jobs/${jobId}`, { provider_id: null });
     assert.equal((await api("GET", `/api/jobs/${jobId}`)).job.provider_id, null);
+    const legacyInvoice = await api("POST", "/api/invoices", {
+      customer_id: customerId, job_id: jobId, lines: [{ description: "Legacy maintenance", quantity: 1, unit_price: 25 }],
+    }, 201);
+    assert.ok(legacyInvoice.id, "legacy invoice creation remains available for ordinary jobs");
+    await api("PUT", `/api/invoices/${legacyInvoice.id}`, { notes: "Updated ordinary legacy invoice" });
+    assert.equal(sql(`SELECT notes FROM invoices WHERE id = '${legacyInvoice.id}'`)[0].notes, "Updated ordinary legacy invoice");
+    await api("DELETE", `/api/invoices/${legacyInvoice.id}`);
+    assert.equal(sql(`SELECT COUNT(*) AS n FROM invoices WHERE id = '${legacyInvoice.id}'`)[0].n, 0);
     await api("GET", "/api/openapi.json").then((doc) => {
       assert.ok(doc.paths["/api/providers"]);
       assert.ok(doc.paths["/api/service-areas"]);
@@ -240,9 +292,32 @@ test("AHLI order lifecycle validates provider qualifications and preserves histo
   assert.equal(order.order_status, "new");
   assert.equal(order.provider_id, provider.id);
   assert.equal(order.service_area_name, "المزة");
+
+  // Both authorized roles can access nested provider and order routes.
+  for (const role of ["Admin", "Operations"]) {
+    await api("GET", `/api/providers/${provider.id}/service-areas`, undefined, 200, role);
+    await api("GET", `/api/providers/${provider.id}/service-types`, undefined, 200, role);
+    await api("GET", `/api/orders/${order.id}`, undefined, 200, role);
+  }
   const editOptions = await api("GET", `/api/order-provider-options?service_area_id=${order.service_area_id}&service_type_id=${order.service_type_id}`);
   assert.ok(editOptions.providers.some((item) => item.id === provider.id), "the same provider options endpoint used by the edit form returns the qualified provider for the saved order's area and service");
   await api("DELETE", `/api/jobs/${order.id}`, undefined, 409);
+  const orderBeforeLegacyUpdate = await api("GET", `/api/orders/${order.id}`);
+  await api("PUT", `/api/jobs/${order.id}`, { address: "forged legacy update", status: "cancelled" }, 409);
+  const orderAfterLegacyUpdate = await api("GET", `/api/orders/${order.id}`);
+  assert.equal(orderAfterLegacyUpdate.order.address, orderBeforeLegacyUpdate.order.address);
+  assert.equal(orderAfterLegacyUpdate.order.order_status, "new");
+  await api("POST", "/api/invoices", {
+    customer_id: customerId, job_id: order.id, lines: [{ description: "Blocked", quantity: 1, unit_price: 25 }],
+  }, 409);
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM invoices WHERE job_id = '${order.id}'`)[0].n, 0);
+  sql(`INSERT INTO invoices (identifier, customer_id, job_id, status, subtotal, tax_rate, tax_amount, total, notes, due_date)
+       VALUES ('AHLI-LEGACY-INVOICE-1', '${customerId}', '${order.id}', 'draft', 25, 0, 0, 25, '', '')`);
+  const linkedInvoice = sql("SELECT id FROM invoices WHERE identifier = 'AHLI-LEGACY-INVOICE-1'")[0];
+  assert.ok(linkedInvoice?.id);
+  await api("PUT", `/api/invoices/${linkedInvoice.id}`, { notes: "must not update" }, 409);
+  await api("DELETE", `/api/invoices/${linkedInvoice.id}`, undefined, 409);
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM invoices WHERE id = '${linkedInvoice.id}'`)[0].n, 1);
   await api("POST", `/api/jobs/${order.id}/invoice`, undefined, 409);
   await api("DELETE", `/api/customers/${customerId}`, undefined, 409);
   await api("DELETE", `/api/service-types/${serviceType.id}`, undefined, 409);
@@ -260,7 +335,11 @@ test("AHLI order lifecycle validates provider qualifications and preserves histo
   }, 400);
 
   await api("PUT", `/api/orders/${order.id}`, { request_description: "إصلاح التسرب وفحص الأنابيب", internal_notes: "تم التأكد من العنوان" });
-  for (const status of ["in_review", "awaiting_provider", "confirmed", "in_progress", "completed"]) {
+  await api("PUT", `/api/orders/${order.id}`, { order_status: "in_review", status_note: "audit identity test" }, 200, "Operations", {
+    "cf-access-authenticated-user-email": "admin@forged.example",
+  });
+  assert.equal(sql(`SELECT changed_by FROM job_status_history WHERE job_id = '${order.id}' ORDER BY rowid DESC LIMIT 1`)[0].changed_by, "operations@local.ahli");
+  for (const status of ["awaiting_provider", "confirmed", "in_progress", "completed"]) {
     await api("PUT", `/api/orders/${order.id}`, { order_status: status, status_note: `ملاحظة ${status}` });
   }
   const detail = await api("GET", `/api/orders/${order.id}`);

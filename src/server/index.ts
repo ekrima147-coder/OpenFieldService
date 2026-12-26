@@ -563,8 +563,8 @@ app.openapi(updateJob, async (c) => {
   const data = c.req.valid("json");
   const existing = await get<Record<string, unknown>>("SELECT * FROM jobs WHERE id = ?", [id]);
   if (!existing) return c.json({ error: "Job not found" }, 404);
-  if (existing.order_status != null && data.status !== undefined && data.status !== existing.status) {
-    return c.json({ error: "Change AHLI order status through the order lifecycle so status history is retained" }, 409);
+  if (existing.order_status != null) {
+    return c.json({ error: `AHLI orders must be updated through /api/orders/${id}` }, 409);
   }
   const assetId = data.asset_id === undefined ? existing.asset_id : data.asset_id;
   const customerId = data.customer_id ?? existing.customer_id;
@@ -1411,11 +1411,15 @@ const createInvoice = createRoute({
   },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: z.any() } } },
+    409: { description: "AHLI orders cannot be invoiced through the legacy endpoint", content: { "application/json": { schema: ErrorSchema } } },
   },
 });
 
 app.openapi(createInvoice, async (c) => {
   const data = c.req.valid("json");
+  if (data.job_id && await get("SELECT id FROM jobs WHERE id = ? AND order_status IS NOT NULL", [data.job_id])) {
+    return c.json({ error: "AHLI orders cannot be invoiced through the legacy invoices endpoint" }, 409);
+  }
   const identifier = await nextInvoiceIdentifier();
   const taxRate = data.tax_rate || 0;
 
@@ -1463,12 +1467,19 @@ const updateInvoice = createRoute({
     }) } } },
   },
   responses: {
+    409: { description: "AHLI-linked invoices cannot be updated through the legacy endpoint", content: { "application/json": { schema: ErrorSchema } } },
     200: { description: "Updated", content: { "application/json": { schema: OkSchema } } },
   },
 });
 
 app.openapi(updateInvoice, async (c) => {
   const { id } = c.req.valid("param");
+  const linkedJob = await get<{ order_status: string | null }>(
+    "SELECT j.order_status FROM invoices i LEFT JOIN jobs j ON j.id = i.job_id WHERE i.id = ?", [id]
+  );
+  if (linkedJob?.order_status != null) {
+    return c.json({ error: "AHLI-linked invoices cannot be updated through the legacy invoices endpoint" }, 409);
+  }
   const data = c.req.valid("json");
   const fields: string[] = [];
   const vals: unknown[] = [];
@@ -1487,12 +1498,19 @@ const deleteInvoice = createRoute({
   path: "/api/invoices/{id}",
   request: { params: IdParam },
   responses: {
+    409: { description: "AHLI-linked invoices cannot be deleted through the legacy endpoint", content: { "application/json": { schema: ErrorSchema } } },
     200: { description: "Deleted", content: { "application/json": { schema: OkSchema } } },
   },
 });
 
 app.openapi(deleteInvoice, async (c) => {
   const { id } = c.req.valid("param");
+  const linkedJob = await get<{ order_status: string | null }>(
+    "SELECT j.order_status FROM invoices i LEFT JOIN jobs j ON j.id = i.job_id WHERE i.id = ?", [id]
+  );
+  if (linkedJob?.order_status != null) {
+    return c.json({ error: "AHLI-linked invoices cannot be deleted through the legacy invoices endpoint" }, 409);
+  }
   await run("DELETE FROM invoices WHERE id = ?", [id]);
   return c.json({ ok: true }, 200);
 });

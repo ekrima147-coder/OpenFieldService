@@ -1,11 +1,24 @@
 import { OpenAPIHono, createRoute, z } from "@clawnify/app";
+import type { DBEnv } from "@clawnify/db";
+import { requireAccessRole, type AccessBindings, type AccessIdentity } from "./auth.js";
 import { query, get, run } from "./db.js";
 
-export const providerApp = new OpenAPIHono({
+type Env = { Bindings: DBEnv & AccessBindings; Variables: { ahliIdentity: AccessIdentity } };
+
+export const providerApp = new OpenAPIHono<Env>({
   defaultHook: (result, c) => {
     if (!result.success) return c.json({ error: result.error.issues.map((issue) => issue.message).join("; ") }, 400);
   },
 });
+
+for (const path of ["/api/providers", "/api/providers/*", "/api/service-areas", "/api/service-areas/*", "/api/order-provider-options"]) {
+  providerApp.use(path, async (c, next) => {
+    const auth = await requireAccessRole(c.req.raw, c.env, ["Admin", "Operations"]);
+    if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+    c.set("ahliIdentity", auth.identity);
+    await next();
+  });
+}
 
 const id = z.string().uuid();
 const idParam = z.object({ id });

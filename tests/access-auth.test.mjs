@@ -113,7 +113,9 @@ test("local development sessions are signed, loopback-only, and disabled on prod
   });
   assert.equal((await auth.requireAccessRole(operationsRequest, localBindings, ["Admin"], fetchCertificates, now)).status, 403);
 
-  const forgedRequest = new Request(localRequest.url, { headers: { Cookie: `ahli_local_session=${adminSession.slice(0, -1)}x` } });
+  const [sessionPayload, sessionSignature] = adminSession.split(".");
+  const alteredSignature = `${sessionSignature[0] === "A" ? "B" : "A"}${sessionSignature.slice(1)}`;
+  const forgedRequest = new Request(localRequest.url, { headers: { Cookie: `ahli_local_session=${sessionPayload}.${alteredSignature}` } });
   assert.equal((await auth.authenticateAccessRequest(forgedRequest, localBindings, fetchCertificates, now)).ok, false);
   const productionRequest = new Request("https://ahli.example.com/api/auth/me", { headers: { Cookie: `ahli_local_session=${adminSession}` } });
   Object.defineProperty(productionRequest, "cf", { value: { colo: "DOH" } });

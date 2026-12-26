@@ -1,13 +1,23 @@
 import { OpenAPIHono, createRoute, z } from "@clawnify/app";
 import type { DBEnv } from "@clawnify/db";
+import { requireAccessRole, type AccessBindings, type AccessIdentity } from "./auth.js";
 import { query, get } from "./db.js";
 
-type Env = { Bindings: DBEnv };
+type Env = { Bindings: DBEnv & AccessBindings; Variables: { ahliIdentity: AccessIdentity } };
 export const orderApp = new OpenAPIHono<Env>({
   defaultHook: (result, c) => {
     if (!result.success) return c.json({ error: result.error.issues.map((issue) => issue.message).join("; ") }, 400);
   },
 });
+
+for (const path of ["/api/orders", "/api/orders/*", "/api/order-provider-options"]) {
+  orderApp.use(path, async (c, next) => {
+    const auth = await requireAccessRole(c.req.raw, c.env, ["Admin", "Operations"]);
+    if (!auth.ok) return c.json({ error: auth.error }, auth.status);
+    c.set("ahliIdentity", auth.identity);
+    await next();
+  });
+}
 
 const id = z.string().uuid();
 const orderStatuses = ["new", "in_review", "awaiting_provider", "confirmed", "in_progress", "completed", "cancelled"] as const;
@@ -53,8 +63,8 @@ const selectOrder = `SELECT j.*, c.name AS customer_name, c.phone AS customer_ph
   LEFT JOIN service_types st ON st.id = j.service_type_id
   LEFT JOIN service_areas sa ON sa.id = j.service_area_id
   LEFT JOIN providers p ON p.id = j.provider_id`;
-function changedBy(c: { req: { header: (name: string) => string | undefined } }): string {
-  return c.req.header("cf-access-authenticated-user-email")?.trim().slice(0, 254) || "Operations";
+function changedBy(c: { get: (key: "ahliIdentity") => AccessIdentity }): string {
+  return c.get("ahliIdentity").email;
 }
 
 const listOrders = createRoute({

@@ -10,6 +10,7 @@
     "db:migrate-ahli": "node scripts/migrate-ahli-providers.mjs",
     "db:migrate-ahli-orders": "node scripts/migrate-ahli-orders.mjs",
     "db:migrate-ahli-finance": "node scripts/migrate-ahli-finance.mjs",
+    "db:migrate-ahli-remote": "node scripts/migrate-ahli-remote.mjs",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "db:migrate-uuids": "node scripts/setup-db.mjs --migrate-uuids",
     "previews:build": "node scripts/build-previews.mjs build",
