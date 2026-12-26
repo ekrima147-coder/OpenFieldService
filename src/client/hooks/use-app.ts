@@ -313,7 +313,7 @@ export function useAppState(isAgent: boolean, navigate: (to: string) => void): A
     try {
       await Promise.all([fetchJobs(jobsPag, jobsSearch, jobsStatusFilter), fetchStats(), fetchSchedule(scheduleStart, scheduleEnd)]);
     } catch {
-      setError(`Job ${job.identifier} was created, but some lists could not refresh. Reload to update them.`);
+      setError(`تم إنشاء الطلب ${job.identifier}، لكن تعذّر تحديث بعض القوائم. أعد تحميل الصفحة لتحديثها.`);
     }
     return job;
   }, [jobsPag, jobsSearch, jobsStatusFilter, scheduleStart, scheduleEnd, fetchJobs, fetchStats, fetchSchedule]);

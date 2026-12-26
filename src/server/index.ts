@@ -80,21 +80,21 @@ const META_DEFAULTS: Array<[string, string]> = [
 
 /** id, name, description, default_duration, default_price, color */
 const DEMO_SERVICE_TYPES: Array<[string, string, string, number, number, string]> = [
-  ["5a0a7cf3-6450-4c09-aed2-3e0cf4c6e4ba", "Standard Service", "Standard service visit", 60, 150, "#16a34a"],
-  ["7bdeae08-1581-4054-b7e2-10cfac6ace0a", "Inspection", "On-site inspection and assessment", 45, 75, "#0891b2"],
-  ["65cfd387-d2a4-4d08-bf51-69e9d4b4e3c0", "Emergency", "Urgent same-day service call", 90, 300, "#dc2626"],
-  ["1816835c-6e27-4cfe-a0bf-c9f634e10e0c", "Follow-up", "Follow-up visit after initial service", 30, 50, "#9333ea"],
-  ["c5602a3e-5407-40a7-8f05-adbfb9838ebd", "Installation", "Equipment or system installation", 120, 400, "#ea580c"],
-  ["eea3c561-5658-4195-bd61-a678c5113ca3", "Maintenance", "Routine maintenance visit", 60, 125, "#ca8a04"],
+  ["5a0a7cf3-6450-4c09-aed2-3e0cf4c6e4ba", "خدمة اعتيادية", "زيارة خدمة اعتيادية", 60, 150, "#16a34a"],
+  ["7bdeae08-1581-4054-b7e2-10cfac6ace0a", "معاينة وفحص", "معاينة الموقع وتقييم الحالة", 45, 75, "#0891b2"],
+  ["65cfd387-d2a4-4d08-bf51-69e9d4b4e3c0", "خدمة طارئة", "طلب خدمة عاجل في اليوم نفسه", 90, 300, "#dc2626"],
+  ["1816835c-6e27-4cfe-a0bf-c9f634e10e0c", "زيارة متابعة", "زيارة متابعة بعد تنفيذ الخدمة الأولية", 30, 50, "#9333ea"],
+  ["c5602a3e-5407-40a7-8f05-adbfb9838ebd", "تركيب", "تركيب معدّة أو نظام", 120, 400, "#ea580c"],
+  ["eea3c561-5658-4195-bd61-a678c5113ca3", "صيانة دورية", "زيارة صيانة دورية", 60, 125, "#ca8a04"],
 ];
 
 /** id, name, unit, unit_cost, in_stock */
 const DEMO_MATERIALS: Array<[string, string, string, number, number]> = [
-  ["4d7b2e93-24ed-4230-b56f-c7bbced6993d", "Service Fee", "ea", 0, 999],
-  ["c0e9d6ae-cac3-4b10-955e-fb0c9f459f1e", "Filter Replacement", "ea", 25, 50],
-  ["7fafaeef-2f0b-4706-8185-a88786aeff5b", "Sealant", "tube", 12, 30],
-  ["9c14838e-2289-4dc6-a9a1-3f27f23d2ddf", "Travel Surcharge", "ea", 35, 999],
-  ["278ff03f-8d20-4e0e-ba7c-93da37fdff60", "Disposable Supplies", "kit", 8, 100],
+  ["4d7b2e93-24ed-4230-b56f-c7bbced6993d", "رسوم الخدمة", "ea", 0, 999],
+  ["c0e9d6ae-cac3-4b10-955e-fb0c9f459f1e", "استبدال فلتر", "ea", 25, 50],
+  ["7fafaeef-2f0b-4706-8185-a88786aeff5b", "مادة مانعة للتسرب", "tube", 12, 30],
+  ["9c14838e-2289-4dc6-a9a1-3f27f23d2ddf", "رسوم انتقال", "ea", 35, 999],
+  ["278ff03f-8d20-4e0e-ba7c-93da37fdff60", "مستلزمات للاستخدام الواحد", "kit", 8, 100],
 ];
 
 let seeded = false; // per-isolate fast path; the COUNT re-checks are cheap

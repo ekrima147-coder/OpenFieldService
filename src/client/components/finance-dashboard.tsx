@@ -29,7 +29,7 @@ function formatUsd(cents: number): string {
   const value = BigInt(cents);
   const whole = value / 100n;
   const fraction = String(value % 100n).padStart(2, "0");
-  return `${new Intl.NumberFormat("en-US").format(whole)}.${fraction} USD`;
+  return `${new Intl.NumberFormat("ar-SY-u-nu-latn").format(Number(whole))}.${fraction} دولار أمريكي`;
 }
 function formatRate(basisPoints: number): string {
   return `${Math.floor(basisPoints / 100)}.${String(basisPoints % 100).padStart(2, "0")}%`;
@@ -83,7 +83,7 @@ export function FinanceDashboard() {
     try {
       me = await api<Identity>("GET", "/api/auth/me");
     } catch (err) {
-      if (localDevelopmentHost && (err as Error).message === "Choose a local development account to continue") {
+      if (localDevelopmentHost && (err as Error).message === "اختر حساب التطوير المحلي للمتابعة") {
         setIdentity(null);
         return;
       }
@@ -206,12 +206,12 @@ export function FinanceDashboard() {
   return <section class="page ahli-finance" dir="rtl" lang="ar">
     <header class="page-header ahli-finance-header">
       <div><h1>الإدارة المالية</h1><p>حسابات الطلبات وعمولات AHLI والمستحقات</p></div>
-      {localDevelopmentHost && <div class="ahli-local-auth"><span>حساب تطوير محلي</span><button type="button" class={identity?.role === "Admin" ? "active" : ""} disabled={localSwitching} onClick={() => void switchLocalAccount("Admin")}>Admin</button><button type="button" class={identity?.role === "Operations" ? "active" : ""} disabled={localSwitching} onClick={() => void switchLocalAccount("Operations")}>Operations</button></div>}
+      {localDevelopmentHost && <div class="ahli-local-auth"><span>حساب تطوير محلي</span><button type="button" class={identity?.role === "Admin" ? "active" : ""} disabled={localSwitching} onClick={() => void switchLocalAccount("Admin")}>مدير النظام</button><button type="button" class={identity?.role === "Operations" ? "active" : ""} disabled={localSwitching} onClick={() => void switchLocalAccount("Operations")}>العمليات</button></div>}
       {identity && <span class={`ahli-finance-role ${identity.role === "Admin" ? "admin" : "operations"}`}>{identity.role === "Admin" ? "مدير النظام" : "العمليات"} · {identity.email}</span>}
     </header>
-    {localDevelopmentHost && !identity && <p class="ahli-local-auth-prompt" role="status">اختر حساب Admin أو Operations المحلي للبدء بتحميل البيانات.</p>}
+    {localDevelopmentHost && !identity && <p class="ahli-local-auth-prompt" role="status">اختر حساب مدير النظام أو العمليات المحلي للبدء بتحميل البيانات.</p>}
     <p class="ahli-finance-disclaimer">الأرقام أدناه تمثل مبالغ مستحقة وفق الحسابات المعتمدة. لا تمثل مبالغ تم تحصيلها أو دفعها فعلياً.</p>
-    {error && <div class="error-banner" role="alert">{error}{error.includes("not configured") && <small>يلزم إعداد Cloudflare Access ومتغيرات البيئة على الخادم قبل استخدام لوحة المالية.</small>}</div>}
+    {error && <div class="error-banner" role="alert">{error}{error.includes("لم تتم تهيئة المصادقة") && <small>يلزم تهيئة Cloudflare Access ومتغيرات البيئة على الخادم قبل استخدام لوحة الإدارة المالية.</small>}</div>}
     {notice && <div class="ahli-finance-notice" role="status">{notice}<button type="button" class="btn-icon" aria-label="إغلاق" onClick={() => setNotice("")}>×</button></div>}
 
     {settings && identity?.role === "Admin" && <form class="ahli-finance-settings" onSubmit={saveDefaultRate}>
@@ -241,7 +241,7 @@ export function FinanceDashboard() {
         <thead><tr><th>الطلب والعميل</th><th>مقدم الخدمة</th><th>السعر النهائي</th><th>عمولة AHLI</th><th>مستحق مقدم الخدمة</th><th>الإجراءات</th></tr></thead>
         <tbody>{accounts.map((account) => <Fragment key={account.id}>
           <tr key={account.id}>
-            <td><bdi dir="ltr" class="ahli-finance-identifier">{account.identifier}</bdi><strong>{account.customer_name}</strong><small>اعتمد في {new Date(account.approved_at).toLocaleDateString("ar-SY")}</small></td>
+            <td><bdi dir="ltr" class="ahli-finance-identifier">{account.identifier}</bdi><strong>{account.customer_name}</strong><small>اعتمد في {new Date(account.approved_at).toLocaleDateString("ar-SY-u-nu-latn")}</small></td>
             <td>{account.provider_name}</td>
             <td><bdi dir="ltr">{formatUsd(account.final_price_cents)}</bdi></td>
             <td><bdi dir="ltr">{formatUsd(account.commission_cents)}</bdi><small>{formatRate(account.commission_rate_basis_points)}</small></td>
@@ -250,7 +250,7 @@ export function FinanceDashboard() {
           </tr>
           {expandedId === account.id && <tr key={`${account.id}-history`} class="ahli-finance-history-row"><td colSpan={6}>
             {!adjustments[account.id] ? "جارٍ تحميل السجل…" : adjustments[account.id].map((entry) => <article class="ahli-finance-history-entry">
-              <div><strong>{entry.previous_final_price_cents === null ? "اعتماد الحساب الأولي" : "تعديل الحساب"}</strong><small>{new Date(entry.changed_at).toLocaleString("ar-SY")} · {entry.changed_by}</small>{entry.reason && <small>{entry.reason}</small>}</div>
+              <div><strong>{entry.previous_final_price_cents === null ? "اعتماد الحساب الأولي" : "تعديل الحساب"}</strong><small>{new Date(entry.changed_at).toLocaleString("ar-SY-u-nu-latn")} · {entry.changed_by}</small>{entry.reason && <small>{entry.reason}</small>}</div>
               <span>السعر: {entry.previous_final_price_cents === null ? "—" : formatUsd(entry.previous_final_price_cents)} ← {formatUsd(entry.new_final_price_cents)}</span>
               <span>العمولة: {entry.previous_commission_rate_basis_points === null ? "—" : formatRate(entry.previous_commission_rate_basis_points)} ← {formatRate(entry.new_commission_rate_basis_points)}</span>
               <span>مستحق مقدم الخدمة: {entry.previous_provider_due_cents === null ? "—" : formatUsd(entry.previous_provider_due_cents)} ← {formatUsd(entry.new_provider_due_cents)}</span>
@@ -277,7 +277,7 @@ export function FinanceDashboard() {
         <header><h2 id="ahli-finance-modal-title">{modal.kind === "create" ? "اعتماد الحساب المالي" : "تعديل الحساب المالي"}</h2><button type="button" class="btn-icon" aria-label="إغلاق" disabled={saving} onClick={() => setModal(null)}>×</button></header>
         <p>{modal.kind === "create" ? `${modal.order.identifier} · ${modal.order.customer_name} · ${modal.order.provider_name}` : `${modal.account.identifier} · ${modal.account.provider_name}`}</p>
         <form onSubmit={saveFinancialAccount}>
-          <label><span>السعر النهائي (USD) *</span><input required inputMode="decimal" value={priceInput} onInput={(event) => setPriceInput(event.currentTarget.value)} placeholder="200.00" /></label>
+          <label><span>السعر النهائي (دولار أمريكي) *</span><input required inputMode="decimal" value={priceInput} onInput={(event) => setPriceInput(event.currentTarget.value)} placeholder="200.00" /></label>
           {modal.kind === "edit" && identity?.role === "Admin" && <label><span>نسبة عمولة AHLI (%)</span><input required inputMode="decimal" value={rateInput} onInput={(event) => setRateInput(event.currentTarget.value)} /></label>}
           {modal.kind === "edit" && identity?.role === "Operations" && <div class="ahli-finance-readonly-rate">نسبة الطلب المثبتة: <bdi dir="ltr">{formatRate(modal.account.commission_rate_basis_points)}</bdi> · لا يمكن تعديلها بحساب Operations.</div>}
           <label><span>سبب الاعتماد أو التعديل</span><textarea rows={2} maxLength={1000} value={reason} onInput={(event) => setReason(event.currentTarget.value)} /></label>

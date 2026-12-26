@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 import type { Customer, ServiceType } from "../types";
+import { priorityLabel, serviceTypeLabel } from "../labels";
 import { EquipmentDialog } from "./equipment-forms";
 import { Pagination } from "./pagination";
 
@@ -131,9 +132,9 @@ export function OrdersPage({ id }: { id: string | null }) {
       <div class="ahli-order-detail-grid">
         <section class="ahli-card ahli-order-card"><h2>بيانات الطلب</h2><dl class="ahli-order-data">
           <dt>الحالة</dt><dd><span class={`ahli-order-status status-${selected.order_status}`}>{statusLabels[selected.order_status]}</span></dd>
-          <dt>الخدمة</dt><dd>{selected.service_type_name || "—"}</dd><dt>المنطقة</dt><dd>{selected.service_area_name} · {selected.governorate}</dd>
+          <dt>الخدمة</dt><dd>{serviceTypeLabel(selected.service_type_name) || "—"}</dd><dt>المنطقة</dt><dd>{selected.service_area_name} · {selected.governorate}</dd>
           <dt>العنوان</dt><dd>{selected.address}</dd><dt>الوصف</dt><dd>{selected.request_description}</dd>
-          <dt>الأولوية</dt><dd>{selected.priority}</dd><dt>الموعد المفضل</dt><dd>{selected.preferred_date || "غير محدد"}</dd>
+          <dt>الأولوية</dt><dd>{priorityLabel(selected.priority)}</dd><dt>الموعد المفضل</dt><dd>{selected.preferred_date || "غير محدد"}</dd>
           <dt>مقدم الخدمة</dt><dd>{selected.provider_name || "غير معيّن"}</dd><dt>ملاحظات داخلية</dt><dd>{selected.internal_notes || "—"}</dd>
         </dl></section>
         <section class="ahli-card ahli-order-card"><h2>العميل والتواصل</h2><dl class="ahli-order-data">
@@ -156,7 +157,7 @@ export function OrdersPage({ id }: { id: string | null }) {
         <label>بحث<input value={search} onInput={(event) => { setOrderPage(1); setSearch(event.currentTarget.value); }} placeholder="رقم الطلب، العميل، الهاتف أو الوصف" /></label>
         <label>الحالة<select value={filterStatus} onChange={(event) => { setOrderPage(1); setFilterStatus(event.currentTarget.value); }}><option value="">كل الحالات</option>{allStatuses.map(([value, label]) => <option value={value}>{label}</option>)}</select></label>
         <label>المحافظة والمنطقة<select value={filterArea} onChange={(event) => { setOrderPage(1); setFilterArea(event.currentTarget.value); }}><option value="">كل المناطق</option>{areas.map((area) => <option value={area.id}>{area.governorate} · {area.name}</option>)}</select></label>
-        <label>نوع الخدمة<select value={filterService} onChange={(event) => { setOrderPage(1); setFilterService(event.currentTarget.value); }}><option value="">كل الخدمات</option>{serviceTypes.map((service) => <option value={service.id}>{service.name}</option>)}</select></label>
+        <label>نوع الخدمة<select value={filterService} onChange={(event) => { setOrderPage(1); setFilterService(event.currentTarget.value); }}><option value="">كل الخدمات</option>{serviceTypes.map((service) => <option value={service.id}>{serviceTypeLabel(service.name)}</option>)}</select></label>
         <label>من تاريخ<input type="date" value={dateFrom} onChange={(event) => { setOrderPage(1); setDateFrom(event.currentTarget.value); }} /></label>
         <label>إلى تاريخ<input type="date" value={dateTo} onChange={(event) => { setOrderPage(1); setDateTo(event.currentTarget.value); }} /></label>
         <label>مقدم الخدمة<select value={filterProvider} onChange={(event) => { setOrderPage(1); setFilterProvider(event.currentTarget.value); }}><option value="">كل مقدمي الخدمات</option>{allProviders.map((provider) => <option value={provider.id}>{provider.display_name}</option>)}</select></label>
@@ -164,9 +165,9 @@ export function OrdersPage({ id }: { id: string | null }) {
       <div class="table-scroll"><table class="table ahli-orders-table"><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الخدمة والمنطقة</th><th>الموعد</th><th>مقدم الخدمة</th><th>الحالة</th><th>الأولوية</th></tr></thead>
         <tbody>{orders.map((order) => <tr class="table-row clickable" key={order.id} onClick={() => { window.history.pushState(null, "", `/orders/${order.id}`); window.dispatchEvent(new PopStateEvent("popstate")); }}>
           <td>{order.identifier}</td><td>{order.customer_name}<small class="ahli-order-cell-sub"><bdi dir="ltr">{order.contact_phone}</bdi></small></td>
-          <td>{order.service_type_name}<small class="ahli-order-cell-sub">{order.governorate} · {order.service_area_name}</small></td>
+          <td>{serviceTypeLabel(order.service_type_name)}<small class="ahli-order-cell-sub">{order.governorate} · {order.service_area_name}</small></td>
           <td>{order.preferred_date || "غير محدد"}</td><td>{order.provider_name || "غير معيّن"}</td>
-          <td><span class={`ahli-order-status status-${order.order_status}`}>{statusLabels[order.order_status]}</span></td><td>{order.priority}</td>
+          <td><span class={`ahli-order-status status-${order.order_status}`}>{statusLabels[order.order_status]}</span></td><td>{priorityLabel(order.priority)}</td>
         </tr>)}{!orders.length && <tr><td colSpan={7} class="text-muted">لا توجد طلبات بهذه المعايير.</td></tr>}</tbody>
       </table></div>
       <Pagination pag={{ page: orderPage, limit: 50, total: orderTotal }} setPage={setOrderPage} />
@@ -235,7 +236,7 @@ function OrderForm({ order, customers, serviceTypes, areas, onClose, onSaved }: 
         if (enableNewCustomer) setForm((current) => ({ ...current, customer_id: "", contact_phone: "" }));
       }} /> عميل جديد</label>}
       {newCustomer && <><label class="form-group"><span>اسم العميل *</span><input required value={newName} onInput={(event) => setNewName(event.currentTarget.value)} /></label><label class="form-group"><span>هاتف العميل</span><input type="tel" value={newPhone} onInput={(event) => setNewPhone(event.currentTarget.value)} dir="ltr" /></label></>}
-      <label class="form-group"><span>نوع الخدمة *</span><select required value={form.service_type_id} onChange={(event) => { update("service_type_id", event.currentTarget.value); update("provider_id", ""); }}><option value="">اختر الخدمة</option>{serviceTypes.map((service) => <option value={service.id}>{service.name}</option>)}</select></label>
+      <label class="form-group"><span>نوع الخدمة *</span><select required value={form.service_type_id} onChange={(event) => { update("service_type_id", event.currentTarget.value); update("provider_id", ""); }}><option value="">اختر الخدمة</option>{serviceTypes.map((service) => <option value={service.id}>{serviceTypeLabel(service.name)}</option>)}</select></label>
       <label class="form-group"><span>المحافظة والمنطقة *</span><select required value={form.service_area_id} onChange={(event) => { update("service_area_id", event.currentTarget.value); update("provider_id", ""); }}><option value="">اختر المنطقة</option>{areas.map((area) => <option value={area.id}>{area.governorate} · {area.name}</option>)}</select></label>
       <label class="form-group full-width"><span>وصف مختصر للمطلوب *</span><textarea required rows={2} maxLength={4000} value={form.request_description} onInput={(event) => update("request_description", event.currentTarget.value)} /></label>
       <label class="form-group full-width"><span>العنوان التفصيلي *</span><input required maxLength={1000} value={form.address} onInput={(event) => update("address", event.currentTarget.value)} /></label>
