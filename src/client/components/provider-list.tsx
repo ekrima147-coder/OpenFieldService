@@ -1,3 +1,4 @@
+import { serviceTypeLabel } from "../labels";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { api } from "../api";
 import { useApp } from "../context";
@@ -270,7 +271,7 @@ export function ProviderList() {
             const linked = providerServiceTypes.find((item) => item.id === serviceType.id)?.provider_active === 1;
             return <label class="ahli-area-option" key={serviceType.id}>
               <input type="checkbox" checked={linked} disabled={busy} onChange={() => void toggleServiceType(serviceType.id, linked)} />
-              <span>{serviceType.name}</span>
+              <span>{serviceTypeLabel(serviceType.name)}</span>
             </label>;
           })}
           <h3>مناطق الخدمة</h3>

@@ -83,25 +83,25 @@ export function App() {
     if (view === "jobs" && id) {
       if (appState.selectedJob) return <JobDetail />;
       return <div class="page"><div class="empty-state" role={detailError ? "alert" : "status"}>
-        <h2>{detailError ? "Job unavailable" : "Loading job…"}</h2>
+        <h2>{detailError ? "الطلب غير متاح" : "جارٍ تحميل الطلب…"}</h2>
         {detailError && <p>{detailError}</p>}
-        {detailError && <button class="btn" onClick={() => navigate("/schedule")}>Back to schedule</button>}
+        {detailError && <button class="btn" onClick={() => navigate("/schedule")}>العودة إلى الجدول</button>}
       </div></div>;
     }
     if (view === "customers" && id) {
       if (appState.selectedCustomer) return <CustomerDetail />;
       return <div class="page"><div class="empty-state" role={detailError ? "alert" : "status"}>
-        <h2>{detailError ? "Customer unavailable" : "Loading customer…"}</h2>
+        <h2>{detailError ? "العميل غير متاح" : "جارٍ تحميل بيانات العميل…"}</h2>
         {detailError && <p>{detailError}</p>}
-        {detailError && <button class="btn" onClick={() => navigate("/schedule")}>Back to schedule</button>}
+        {detailError && <button class="btn" onClick={() => navigate("/schedule")}>العودة إلى الجدول</button>}
       </div></div>;
     }
     if (view === "invoices" && id) {
       if (appState.selectedInvoice) return <InvoiceDetail />;
       return <div class="page"><div class="empty-state" role={detailError ? "alert" : "status"}>
-        <h2>{detailError ? "Invoice unavailable" : "Loading invoice…"}</h2>
+        <h2>{detailError ? "الفاتورة غير متاحة" : "جارٍ تحميل الفاتورة…"}</h2>
         {detailError && <p>{detailError}</p>}
-        {detailError && <button class="btn" onClick={() => navigate("/schedule")}>Back to schedule</button>}
+        {detailError && <button class="btn" onClick={() => navigate("/schedule")}>العودة إلى الجدول</button>}
       </div></div>;
     }
     switch (view) {
@@ -124,7 +124,7 @@ export function App() {
         <main class="main-content">
           <OfflineBanner />
           {appState.loading ? (
-            <div class="loading-text">Loading...</div>
+            <div class="loading-text">جارٍ التحميل…</div>
           ) : (
             renderMain()
           )}
